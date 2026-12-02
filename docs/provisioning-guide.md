@@ -167,7 +167,7 @@ terraform -chdir=infra/envs/staging apply tfplan
 make db-migrate ENV=staging                          # only needed when the release has migrations
 ```
 
-The tag is the short SHA of the last commit that changed `app/`, with `-dirty` added for uncommitted changes. Tags are immutable. If the new tasks fail the load balancer health check, the deployment circuit breaker rolls back to the previous task definition. The deploy workflow automates these steps, see [Continuous deployment](#11-continuous-deployment).
+The tag is the short SHA of the last commit that changed `app/`, with `-dirty` added for uncommitted changes. Tags are immutable. If the new tasks fail to start, the deployment circuit breaker rolls back to the previous task definition ([tested](evidence/rollback.md)). It is also set to do so when they fail the health check. The deploy workflow is written to automate these steps but is not validated on AWS yet, see [Continuous deployment](#11-continuous-deployment).
 
 ## 8. Destroy
 
@@ -175,7 +175,7 @@ The tag is the short SHA of the last commit that changed `app/`, with `-dirty` a
 make tf-destroy ENV=staging
 ```
 
-This removes everything in the environment: network, load balancer, service, database (without a final snapshot), ECR images and logs. The state bucket, the budget, the OIDC provider and the deploy role stay. They cost a few cents per month at most. To remove them as well, edit `prevent_destroy` in `infra/bootstrap/main.tf`, empty the bucket (versioned objects included) and run `terraform destroy` in `infra/bootstrap`. Do that only when no environment uses the state any more.
+This removes everything in the environment: network, load balancer, service, database (without a final snapshot), ECR images and logs. The state bucket, the budget, the Grafana role, and the OIDC provider and deploy role when enabled stay. They cost a few cents per month at most. To remove them as well, edit `prevent_destroy` in `infra/bootstrap/main.tf`, empty the bucket (versioned objects included) and run `terraform destroy` in `infra/bootstrap`. Do that only when no environment uses the state any more.
 
 ## 9. Troubleshooting
 
@@ -190,15 +190,15 @@ This removes everything in the environment: network, load balancer, service, dat
 | `make db-migrate` says "Still running after 10 minutes" | The waiter gave up before the task stopped | Do not start another migration. Run the `describe-tasks` command it prints and wait for the task to stop |
 | `make db-migrate` says "Migration failed" | The migration command exited with an error | Read the log the target prints. Fix the migration and rerun |
 | `certificate verify failed` in the app logs | The CA bundle in the image does not match the region | See [Using another region](#using-another-region) |
-| `The ECS service did not stabilize` and a rollback | The new task fails the health check | Read the app logs. The previous version keeps serving |
+| `The ECS service did not stabilize` and a rollback | The new task fails the health check | Read the app logs |
 
 ## 10. Cost
 
-The environments are meant to be created, validated and destroyed. With everything running, `dev` costs about $0.13 per hour (about $3.10 per day). After `make tf-destroy` only the state bucket and the budget remain, under $0.01 per month. The per-resource table and the cost of each variant are in the [infra README](../infra/README.md#cost-us-east-2-on-demand-prices) and the [security review](security-review.md#cost).
+The environments are meant to be created, validated and destroyed. With everything running, `dev` costs about $0.13 per hour (about $3.10 per day). After `make tf-destroy` only the bootstrap remains, under $0.01 per month. The per-resource table and the cost of each variant are in the [infra README](../infra/README.md#cost-us-east-2-on-demand-prices) and the [security review](security-review.md#cost).
 
 ## 11. Continuous deployment
 
-`.github/workflows/deploy.yml` deploys the app on every push to `main` that changes `app/`, and on a manual run. It authenticates with OIDC through the deploy role from the bootstrap, so GitHub holds no AWS key. When the environment is not running it ends green with "No environment running, skipping deploy". How each step works is in the [infra README](../infra/README.md#continuous-deployment).
+`.github/workflows/deploy.yml` deploys the app on every push to `main` that changes `app/`, and on a manual run. It authenticates with OIDC through the deploy role from the bootstrap, so GitHub holds no AWS key. When the environment is not running it ends green with "No environment running, skipping deploy". The OIDC path has not been validated on AWS, because the free plan of the account blocks the provider. How each step works is in the [infra README](../infra/README.md#continuous-deployment).
 
 Set it up once per repository:
 

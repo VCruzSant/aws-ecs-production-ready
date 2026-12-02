@@ -1,7 +1,8 @@
 # aws-ecs-production-ready
 
-Production-ready AWS infrastructure for a containerized app, written in Terraform: ECS Fargate behind a load balancer, a private RDS database, secrets in Secrets Manager and a destroy that leaves nothing behind. A small FastAPI and PostgreSQL API is the demo workload.
+Production-ready AWS infrastructure for a containerized app, written in Terraform: ECS Fargate behind a load balancer, a private RDS database, secrets in Secrets Manager and a destroy that removes the whole environment. A small FastAPI and PostgreSQL API is the demo workload.
 
+[![CI](https://github.com/VCruzSant/aws-ecs-production-ready/actions/workflows/ci.yml/badge.svg)](https://github.com/VCruzSant/aws-ecs-production-ready/actions/workflows/ci.yml)
 ![Terraform](https://img.shields.io/badge/Terraform-%3E%3D1.10-7B42BC?logo=terraform&logoColor=white)
 ![AWS provider](https://img.shields.io/badge/AWS%20provider-~%3E6.73-FF9900?logo=amazonaws&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -10,17 +11,17 @@ Production-ready AWS infrastructure for a containerized app, written in Terrafor
 
 ## What you get
 
-- **Private network in 2 AZs.** Tasks and database run in private subnets with no public IP. Only the load balancer is public.
-- **ECS Fargate with automatic rollback.** The deployment circuit breaker returns to the previous task definition when new tasks fail the health check.
-- **RDS PostgreSQL with verified TLS.** The server refuses plain connections and the app connects with `verify-full` against the RDS CA bundle.
-- **No password in code or state.** RDS generates the master password and keeps it in Secrets Manager. The task gets it at start through its execution role.
+- **Private network in 2 AZs.** Tasks and database run in private subnets with no public IP. Only the load balancer is public. The rules were checked on a running environment, see the [security review](docs/security-review.md#security-groups).
+- **ECS Fargate with automatic rollback.** The deployment circuit breaker returns to the previous task definition when new tasks fail to start. Tested on AWS with a broken image: ECS rolled back and `/health` kept answering, see [the evidence](docs/evidence/rollback.md).
+- **RDS PostgreSQL with verified TLS.** The server refuses plain connections and the app connects with `verify-full` against the RDS CA bundle. A task that trusts the wrong bundle was refused, see the [security review](docs/security-review.md#fixed).
+- **No password in code or state.** RDS generates the master password and keeps it in Secrets Manager. The task gets it at start through its execution role. The [security review](docs/security-review.md#secrets) searched the state, task definition and logs for it.
 - **Migrations as a one-off task.** `make db-migrate` runs Alembic once per release, so tasks starting together never race on the schema.
-- **Deploy on merge, no AWS keys in GitHub.** A push to `main` that changes the app builds the image, runs the migration and rolls out a new revision. GitHub assumes a role through OIDC that only the `dev` environment of this repository can use. A failed rollout ends in a rollback and a red job. With no environment running, the workflow skips and stays green.
+- **Deploy pipeline with OIDC, not yet validated.** A push to `main` that changes the app is written to build the image, run the migration and roll out a new revision, with GitHub assuming a role through OIDC instead of stored keys. Until the deploy variables are set, the workflow skips and stays green, as in [this run](https://github.com/VCruzSant/aws-ecs-production-ready/actions/runs/46968671239). The full path with OIDC has not run on AWS because the account's free plan blocks the OIDC provider.
 - **CI on every pull request.** Lint, tests against PostgreSQL, Terraform checks, image build and the scanners, with every action pinned by SHA.
 - **Scanners in one command.** `make scan` runs Trivy and Checkov on the Terraform code and Trivy on the image. Every accepted finding has a written reason.
 - **Logs you can use.** The app writes JSON to CloudWatch Logs. VPC Flow Logs and ALB access logs are on.
 - **Dashboards as code.** A Grafana on your machine reads CloudWatch through a read-only role. The data source and the dashboard are versioned files.
-- **Cheap and removable.** About $0.13 an hour while running, and `make tf-destroy` removes everything except the state bucket and the budget.
+- **Cheap and removable.** About $0.13 an hour while running, and `make tf-destroy` removes the whole environment. Only the bootstrap stays (state bucket, budget and the read-only Grafana role).
 
 ## Evidence
 
@@ -38,6 +39,10 @@ HTTP/1.1 200 OK
 {"status":"ok"}
 ```
 
+A later run, on 67 resources with the alarms included:
+
+- [Rollback](docs/evidence/rollback.md): a broken image is deployed and ECS returns to the previous revision, with no failed request.
+
 ## Observability
 
 CloudWatch alarms notify by e-mail through SNS (CPU, memory, 5xx, response time, healthy hosts, running tasks and database health). `make grafana-up` starts a local Grafana that reads the same metrics and the API logs, with the alarm thresholds drawn as red lines.
@@ -51,7 +56,7 @@ The capture was taken during a 4 minute `make load` run with some 404 responses.
 | | Per hour | Per month if left running |
 |---|---|---|
 | `dev` environment (NAT Gateway, ALB, one Fargate task, RDS `db.t4g.micro`) | about $0.13 | about $95 |
-| Bootstrap (state bucket and budget), kept after destroy | | under $0.01 |
+| Bootstrap (state bucket, budget and Grafana role), kept after destroy | | under $0.01 |
 
 The environment is meant to be created, validated and destroyed. The full run above took about 20 minutes, around $0.04. The breakdown and the cheaper and costlier options (NAT per AZ, VPC endpoints, WAF) are in the [security and cost review](docs/security-review.md#cost).
 
@@ -89,11 +94,12 @@ Scanners run clean, and each accepted finding is suppressed on its resource with
 
 ## Roadmap
 
+- Validate the OIDC deploy on AWS once the account allows the provider.
 - HTTPS with a domain and an ACM certificate.
 
 ## Contact
 
-Available for AWS and Terraform work on Upwork: _profile link coming soon_.
+Available for AWS and Terraform work on Upwork: [Upwork profile](https://www.upwork.com/freelancers/~01f0168447c786e2b8).
 
 ## License
 

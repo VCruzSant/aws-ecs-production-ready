@@ -4,7 +4,7 @@ Terraform for the AWS side of the project. The region defaults to `us-east-2` an
 
 | Path | What it is |
 |---|---|
-| `bootstrap/` | One-time stack with **local** state: the S3 bucket that stores the remote state of every environment, a monthly AWS Budget with e-mail alerts and, when `github_repository` is set, the GitHub OIDC provider and the deploy role. It is not destroyed with the environments. See its [README](bootstrap/README.md). |
+| `bootstrap/` | One-time stack with **local** state: the S3 bucket that stores the remote state of every environment, a monthly AWS Budget with e-mail alerts, the read-only Grafana role and, when `github_repository` is set, the GitHub OIDC provider and the deploy role. It is not destroyed with the environments. See its [README](bootstrap/README.md). |
 | `modules/network/` | Reusable VPC module: public and private subnets across 2 AZs, Internet Gateway, NAT Gateway(s), VPC Flow Logs for rejected traffic. See its [README](modules/network/README.md). |
 | `modules/ecr/` | Private image repository with immutable tags, scan on push and a lifecycle policy. See its [README](modules/ecr/README.md). |
 | `modules/alb/` | Public Application Load Balancer, target group for ECS tasks, HTTP listener and access logs in S3. See its [README](modules/alb/README.md). |
@@ -37,7 +37,7 @@ make tf-destroy ENV=dev     # remove the environment
 
 The ECS service needs an image that does not exist until the repository exists, so the first deploy creates the repository on its own with `-target=module.ecr`. This is the only place where `-target` is used. Commits that only touch `infra/` or docs keep the same image tag, so they reuse the image already in ECR. Tags are immutable: ECR refuses a different image under an existing tag. Pass `IMAGE_TAG=<tag>` to choose one; `latest` is rejected.
 
-`terraform apply` waits until the service is stable. If the new tasks never pass the load balancer health check, the deployment circuit breaker stops it and rolls back to the previous task definition.
+`terraform apply` waits until the service is stable. If the new tasks fail to start or never pass the load balancer health check, the deployment circuit breaker is set to stop the deployment and roll back to the previous task definition. The failure to start is [tested on AWS](../docs/evidence/rollback.md); the health check case is not.
 
 ### Database migrations
 
@@ -65,7 +65,7 @@ Terraform creates and changes the infrastructure. The deploy workflow (`.github/
 
 ### Continuous deployment
 
-A push to `main` that changes `app/`, or a manual run with an optional ref, starts the deploy workflow in the GitHub environment `dev`:
+A push to `main` that changes `app/`, or a manual run with an optional ref, starts the deploy workflow in the GitHub environment `dev`. This path is written but not validated on AWS, because the free plan of the account blocks the OIDC provider. The steps below describe what the workflow is written to do.
 
 1. It assumes the deploy role through OIDC. There is no AWS key in GitHub.
 2. If the service does not exist or is not `ACTIVE`, it writes "No environment running, skipping deploy" to the job summary and ends green. This is the normal state, since the environment only runs while it is being validated.
@@ -158,4 +158,4 @@ The environments are meant to be created, validated and destroyed, not left runn
 | Bootstrap: AWS Budget | **$0** | The first two budgets in an account are free |
 | Bootstrap: GitHub OIDC provider and deploy role | **$0** | IAM is free |
 
-**What stays after `make tf-destroy`:** only the bootstrap (state bucket, budget, OIDC provider and deploy role), at a few cents per month at most.
+**What stays after `make tf-destroy`:** only the bootstrap (state bucket, budget, Grafana role, and the OIDC provider and deploy role when enabled), at a few cents per month at most.
