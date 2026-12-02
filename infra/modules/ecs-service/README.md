@@ -10,7 +10,7 @@ What it creates:
 - **Execution role**, used by the ECS agent to start the task: pull from the given ECR repository, write to the log group and, `secretsmanager:GetSecretValue` on the secrets referenced in `secrets` only. Nothing else.
 - **Task role**, the identity of the app code. It has no permissions yet; add them only when the app calls an AWS API.
 - **Security group** for the tasks. Inbound only the app port from the load balancer security group. Outbound HTTPS through the NAT Gateway (ECR, CloudWatch Logs, Secrets Manager), plus one rule per entry in `egress_security_groups`, each limited to one port and one security group (the database, in `envs/dev`).
-- **Service** in private subnets with no public IP, `desired_count` tasks, rolling deployments (100% minimum, 200% maximum) and the **deployment circuit breaker with rollback**: if new tasks never become healthy, ECS stops the deployment and goes back to the last working task definition.
+- **Service** in private subnets with no public IP, `desired_count` tasks, rolling deployments (100% minimum, 200% maximum) and the **deployment circuit breaker with rollback**: if new tasks fail to start or never become healthy, ECS is set to stop the deployment and go back to the last working task definition. The failure to start was [tested](../../../docs/evidence/rollback.md).
 
 **Secrets** never go in `environment`. `secrets` maps an environment variable to a Secrets Manager reference (`<secret-arn>:<json-key>::`); ECS reads the value when the task starts, so the task definition holds only the ARN. The execution role gets read access to exactly those secrets, taken from the references.
 

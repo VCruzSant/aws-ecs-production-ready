@@ -80,7 +80,7 @@ Once Debian publishes the updates, `make scan` starts failing on them. They are 
 
 ## IAM
 
-Every role and policy in the Terraform code. The only `*` resources are `ecr:GetAuthorizationToken` and `ecs:DescribeTaskDefinition`, which do not support resource-level permissions. The second one only reads task definitions.
+Every role and policy in the Terraform code. The `*` resources are `ecr:GetAuthorizationToken`, `ecs:DescribeTaskDefinition` and the read-only calls of the Grafana role. The GitHub deploy role is reviewed in code only, because the account's free plan blocks its OIDC provider.
 
 | Role or policy | Trusted by | Actions | Resources |
 |---|---|---|---|
@@ -98,6 +98,8 @@ Every role and policy in the Terraform code. The only `*` resources are `ecr:Get
 | | | `ecs:RunTask` (only in the app cluster), `ecs:DescribeTasks` | The app family, tasks of the app cluster |
 | | | `iam:PassRole`, only to `ecs-tasks.amazonaws.com` | The task execution role and the task role |
 | | | `logs:GetLogEvents` | Streams of the app log group |
+| Grafana read-only role (bootstrap) | Principals of the same account | `cloudwatch:DescribeAlarms`, `cloudwatch:GetMetricData`, `cloudwatch:GetMetricStatistics`, `cloudwatch:ListMetrics`, `logs:DescribeLogGroups`, `ec2:DescribeRegions`, `tag:GetResources`, `logs:GetQueryResults`, `logs:StopQuery` | `*` |
+| | | `logs:DescribeLogStreams`, `logs:FilterLogEvents`, `logs:GetLogEvents`, `logs:GetLogGroupFields`, `logs:StartQuery` | The `/ecs/<project>-*` log groups |
 | Access log bucket policy | Elastic Load Balancing account of the region | `s3:PutObject` | `AWSLogs/<account-id>/*` in that bucket |
 | Access log and state bucket policies | Everyone | Deny `s3:*` without TLS | The bucket and its objects |
 
@@ -182,4 +184,3 @@ Endpoints pay off when the NAT processes a lot of data or when a client requires
 2. A dedicated database user for the app, with IAM authentication or a secret that the app reads at runtime, so rotation needs no redeploy.
 3. WAF with the AWS managed rule groups once there is real traffic.
 4. VPC endpoints when NAT data processing or a compliance requirement justifies them.
-5. `make scan` in CI on every pull request.
